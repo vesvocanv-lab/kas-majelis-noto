@@ -28,6 +28,11 @@ function doGet() {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, viewport-fit=cover');
 }
 
+/* pintu untuk halaman di Vercel: isi dan pemeriksaan aksesnya sama persis dengan api() */
+function doPost(e) {
+  return ContentService.createTextOutput(api(e && e.postData ? e.postData.contents : '')).setMimeType(ContentService.MimeType.JSON);
+}
+
 /* ---------- pintu utama dari halaman ---------- */
 function api(teks) {
   try {
