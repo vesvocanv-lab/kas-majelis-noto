@@ -7,18 +7,20 @@
  * Tab lama (Data Maulid, Data Sahur, dst.) hanya dibaca, tidak pernah diubah.
  */
 var KOLOM = {
-  acara: ['id', 'jenis', 'tahun', 'ikon', 'pengumpul', 'selesai', 'paket', 'barang', 'total_sheet'],
+  acara: ['id', 'jenis', 'tahun', 'ikon', 'pengumpul', 'selesai', 'paket', 'barang', 'total_sheet', 'nama'],
   pengurus: ['id', 'nama', 'jabatan', 'bank', 'rekening', 'foto', 'aktif', 'dihapus', 'akun'],
   donasi: ['id', 'acara_id', 'urut', 'nama', 'nominal', 'cara', 'lewat', 'posisi', 'foto', 'bukti', 'catatan', 'dihapus', 'dibuat', 'dibuat_oleh', 'diubah', 'diubah_oleh'],
+  kas: ['id', 'arah', 'nama', 'nominal', 'cara', 'posisi', 'ke', 'acara_id', 'bukti', 'catatan', 'dihapus', 'dibuat', 'dibuat_oleh', 'diubah', 'diubah_oleh'],
   riwayat: ['id', 'waktu', 'tabel', 'baris', 'acara_id', 'aksi', 'nama', 'nominal', 'lama', 'baru', 'oleh'],
   foto: ['id', 'd1', 'd2', 'd3', 'd4', 'd5']
 };
-var TAB = { acara: 'App_Acara', pengurus: 'App_Pengurus', donasi: 'App_Donasi', riwayat: 'App_Riwayat', foto: 'App_Foto' };
+var TAB = { acara: 'App_Acara', pengurus: 'App_Pengurus', donasi: 'App_Donasi', kas: 'App_Kas', riwayat: 'App_Riwayat', foto: 'App_Foto' };
 var ANGKA = { tahun: 1, paket: 1, total_sheet: 1, urut: 1, nominal: 1 }, BENAR = { selesai: 1, aktif: 1, dihapus: 1 }, JSONK = { barang: 1, lama: 1, baru: 1 };
 var BOLEH = {
-  acara: ['jenis', 'tahun', 'ikon', 'pengumpul', 'selesai', 'paket', 'barang'],
+  acara: ['jenis', 'tahun', 'ikon', 'pengumpul', 'selesai', 'paket', 'barang', 'nama'],
   pengurus: ['nama', 'jabatan', 'bank', 'rekening', 'foto', 'aktif', 'dihapus', 'akun'],
-  donasi: ['nama', 'nominal', 'cara', 'lewat', 'posisi', 'foto', 'bukti', 'catatan', 'dihapus']
+  donasi: ['nama', 'nominal', 'cara', 'lewat', 'posisi', 'foto', 'bukti', 'catatan', 'dihapus'],
+  kas: ['arah', 'nama', 'nominal', 'cara', 'posisi', 'ke', 'acara_id', 'bukti', 'catatan', 'dihapus']
 };
 
 function doGet() {
@@ -136,7 +138,17 @@ function resetPin_(aku, d) {
 }
 
 /* ---------- baca dan tulis sheet ---------- */
-function tab_(t) { var s = SpreadsheetApp.getActive().getSheetByName(TAB[t]); if (!s) throw galat_('Aplikasi belum disiapkan. Jalankan fungsi siapkan dulu'); return s; }
+function buatTab_(t) {
+  var ss = SpreadsheetApp.getActive(), s = ss.insertSheet(TAB[t], ss.getNumSheets());
+  s.getRange(1, 1, 1, KOLOM[t].length).setValues([KOLOM[t]]).setFontWeight('bold').setBackground('#1B2A4E').setFontColor('#FFFFFF'); s.setFrozenRows(1); return s;
+}
+/* tab kas ditambahkan sendiri di pemasangan yang sudah berjalan, sekalian judul kolom nama di tab acara */
+function siapkanKas_() {
+  var ss = SpreadsheetApp.getActive(), a = ss.getSheetByName(TAB.acara); if (!a) return null;
+  a.getRange(1, KOLOM.acara.length, 1, 1).setValues([['nama']]).setFontWeight('bold').setBackground('#1B2A4E').setFontColor('#FFFFFF');
+  try { return buatTab_('kas'); } catch (e) { return ss.getSheetByName(TAB.kas); }
+}
+function tab_(t) { var s = SpreadsheetApp.getActive().getSheetByName(TAB[t]); if (!s && t === 'kas') s = siapkanKas_(); if (!s) throw galat_('Aplikasi belum disiapkan. Jalankan fungsi siapkan dulu'); return s; }
 function keObjek_(t, r) {
   var o = {};
   KOLOM[t].forEach(function (k, i) {
@@ -172,11 +184,11 @@ function catat_(daftar, waktu) {
 function bersih_(daftar) { return daftar.map(function (o) { var x = {}; for (var k in o) if (k.charAt(0) !== '_') x[k] = o[k]; return x; }); }
 /* isi sheet disimpan sebentar di cache, jadi membuka aplikasi tidak selalu membaca semua tab */
 function isi_(v) {
-  var cache = CacheService.getScriptCache(), kunci = 'isi_' + v, ada = cache.get(kunci);
+  var cache = CacheService.getScriptCache(), kunci = 'isi2_' + v, ada = cache.get(kunci);
   if (ada) { try { return JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(ada), 'application/x-gzip')).getDataAsString()); } catch (e) {} }
   var s = tab_('riwayat'), n = s.getLastRow() - 1, ambil = Math.min(n, 400);
   var rw = ambil > 0 ? s.getRange(n + 2 - ambil, 1, ambil, KOLOM.riwayat.length).getValues().map(function (r) { return keObjek_('riwayat', r); }).reverse() : [];
-  var isi = { acara: bersih_(baca_('acara')), pengurus: bersih_(baca_('pengurus')), donasi: bersih_(baca_('donasi')), riwayat: rw };
+  var isi = { acara: bersih_(baca_('acara')), pengurus: bersih_(baca_('pengurus')), donasi: bersih_(baca_('donasi')), kas: bersih_(baca_('kas')), riwayat: rw };
   try { var z = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(isi))).getBytes()); if (z.length < 95000) cache.put(kunci, z, 300); } catch (e) {}
   return isi;
 }
@@ -184,8 +196,8 @@ function muat_(aku) { var v = versi_(), isi = isi_(v); isi.versi = v; isi.aku = 
 function simpan_(aku, ubah) {
   if (!Array.isArray(ubah) || !ubah.length || ubah.length > 500) throw galat_('Data tidak terbaca');
   return kunci_(function () {
-    var kini = new Date().toISOString(), data = {}, log = [], baru = { acara: [], pengurus: [], donasi: [] }, tulis = [];
-    var perlu = ubah.some(function (u) { return u && u.tabel === 'donasi'; }) ? ['acara', 'pengurus', 'donasi'] : ['acara', 'pengurus'];
+    var kini = new Date().toISOString(), data = {}, log = [], baru = { acara: [], pengurus: [], donasi: [], kas: [] }, tulis = [];
+    var perlu = ['acara', 'pengurus'].concat(['donasi', 'kas'].filter(function (t) { return ubah.some(function (u) { return u && u.tabel === t; }); }));
     perlu.forEach(function (t) { data[t] = {}; baca_(t).forEach(function (o) { data[t][o.id] = o; }); });
     ubah.forEach(function (u) {
       var t = u.tabel, id = String(u.id || ''); if (!BOLEH[t] || !/^[\w-]{1,60}$/.test(id)) throw galat_('Data tidak terbaca');
@@ -195,18 +207,19 @@ function simpan_(aku, ubah) {
       if (lama) {
         Object.keys(isi).forEach(function (k) { if (JSON.stringify(lama[k]) !== JSON.stringify(isi[k])) { dl[k] = lama[k]; db[k] = isi[k]; lama[k] = isi[k]; } });
         if (!Object.keys(db).length) return;
-        if (t === 'donasi') { lama.diubah = kini; lama.diubah_oleh = aku.id; }
+        if (t === 'donasi' || t === 'kas') { lama.diubah = kini; lama.diubah_oleh = aku.id; }
         if (lama._b && tulis.indexOf(lama) < 0) tulis.push(lama); lama._t = t;
       } else {
         lama = { id: id }; KOLOM[t].forEach(function (k) { if (k !== 'id') lama[k] = isi[k] !== undefined ? isi[k] : ANGKA[k] ? 0 : BENAR[k] ? k === 'aktif' : JSONK[k] ? [] : ''; });
         if (t === 'donasi') { lama.acara_id = String(u.data.acara_id || ''); if (!data.acara[lama.acara_id]) throw galat_('Acara tidak ditemukan'); lama.dibuat = kini; lama.dibuat_oleh = aku.id; }
-        if (t === 'acara' && Object.keys(data.acara).some(function (k) { return data.acara[k].jenis === lama.jenis && data.acara[k].tahun === lama.tahun; })) throw galat_('Acara itu sudah ada');
+        if (t === 'kas') { lama.dibuat = kini; lama.dibuat_oleh = aku.id; }
+        if (t === 'acara' && Object.keys(data.acara).some(function (k) { return data.acara[k].jenis === lama.jenis && data.acara[k].tahun === lama.tahun && String(data.acara[k].nama).toLowerCase() === lama.nama.toLowerCase(); })) throw galat_('Acara itu sudah ada');
         data[t][id] = lama; baru[t].push(lama); db = isi; dl = null;
       }
-      log.push({ tabel: t, baris: id, acara_id: t === 'donasi' ? lama.acara_id : t === 'acara' ? id : '', aksi: dl ? 'update' : 'insert', nama: lama.nama || '', nominal: lama.nominal || 0, lama: dl, baru: db, oleh: aku.id });
+      log.push({ tabel: t, baris: id, acara_id: t === 'donasi' || t === 'kas' ? lama.acara_id : t === 'acara' ? id : '', aksi: dl ? 'update' : 'insert', nama: lama.nama || '', nominal: lama.nominal || 0, lama: dl, baru: db, oleh: aku.id });
     });
     tulisBaris_(tulis);
-    ['acara', 'pengurus', 'donasi'].forEach(function (t) { tambah_(t, baru[t]); });
+    Object.keys(baru).forEach(function (t) { tambah_(t, baru[t]); });
     var sebelum = versi_();
     if (log.length) { catat_(log, kini); SpreadsheetApp.flush(); naikVersi_(); }
     var hasil = { sebelum: sebelum, versi: versi_(), aku: umum_(aku), log: log };
@@ -231,9 +244,19 @@ function periksa_(t, d, baru, data) {
     if (baru && !d.nominal && !d.catatan) throw galat_('Isi nominal, atau catatan kalau donasinya barang');
     if (d.cara !== undefined && ['', 'Transfer', 'Tunai'].indexOf(d.cara) < 0) throw galat_('Cara bayar tidak dikenal');
   }
+  if (t === 'kas') {
+    orang('posisi'); orang('ke');
+    if ((baru || d.arah !== undefined) && ['masuk', 'keluar', 'pindah'].indexOf(d.arah) < 0) throw galat_('Pilih uang masuk atau keluar');
+    if ((baru || d.nominal !== undefined) && !(d.nominal > 0 && d.nominal <= 1e9)) throw galat_('Isi nominalnya dulu');
+    if ((baru || d.posisi !== undefined) && !d.posisi) throw galat_('Pilih siapa yang memegang uangnya');
+    if (d.arah === 'pindah' && (!d.ke || d.ke === d.posisi)) throw galat_('Pilih penerima yang berbeda');
+    if (d.cara !== undefined && ['', 'Transfer', 'Tunai'].indexOf(d.cara) < 0) throw galat_('Cara bayar tidak dikenal');
+    if (d.acara_id && !data.acara[d.acara_id]) throw galat_('Acara tidak ditemukan');
+  }
   if (t === 'acara') {
     orang('pengumpul');
-    if (baru && (['sahur', 'maulid'].indexOf(d.jenis) < 0 || !(d.tahun > 2000 && d.tahun < 2100))) throw galat_('Jenis atau tahun acara belum benar');
+    if (baru && (['sahur', 'maulid', 'lain'].indexOf(d.jenis) < 0 || !(d.tahun > 2000 && d.tahun < 2100))) throw galat_('Jenis atau tahun acara belum benar');
+    if (d.jenis === 'lain' && !d.nama) throw galat_('Isi nama acaranya');
     if (d.barang !== undefined && (!Array.isArray(d.barang) || JSON.stringify(d.barang).length > 20000)) throw galat_('Daftar belanja terlalu panjang');
   }
 }
@@ -255,7 +278,7 @@ function onEdit(e) {
   var s = e.range.getSheet(), t = Object.keys(TAB).filter(function (k) { return TAB[k] === s.getName(); })[0];
   if (!t || t === 'riwayat' || t === 'foto' || e.range.getRow() < 2) return;
   var id = String(s.getRange(e.range.getRow(), 1).getValue()), satu = e.range.getNumRows() === 1 && e.range.getNumColumns() === 1, k = KOLOM[t][e.range.getColumn() - 1] || '';
-  catat_([{ tabel: t, baris: id, acara_id: t === 'donasi' ? String(s.getRange(e.range.getRow(), 2).getValue()) : t === 'acara' ? id : '', aksi: 'sheet', nama: t === 'donasi' ? String(s.getRange(e.range.getRow(), 4).getValue()) : id, nominal: 0, lama: satu ? { kolom: k, isi: String(e.oldValue == null ? '' : e.oldValue) } : null, baru: satu ? { isi: String(e.value == null ? '' : e.value) } : { isi: e.range.getA1Notation() }, oleh: '' }], new Date().toISOString());
+  catat_([{ tabel: t, baris: id, acara_id: t === 'donasi' ? String(s.getRange(e.range.getRow(), 2).getValue()) : t === 'acara' ? id : '', aksi: 'sheet', nama: t === 'donasi' || t === 'kas' ? String(s.getRange(e.range.getRow(), t === 'kas' ? 3 : 4).getValue()) : id, nominal: 0, lama: satu ? { kolom: k, isi: String(e.oldValue == null ? '' : e.oldValue) } : null, baru: satu ? { isi: String(e.value == null ? '' : e.value) } : { isi: e.range.getA1Notation() }, oleh: '' }], new Date().toISOString());
   SpreadsheetApp.flush(); naikVersi_();
 }
 
@@ -264,7 +287,7 @@ function siapkan() {
   var ss = SpreadsheetApp.getActive();
   Object.keys(TAB).forEach(function (t) {
     var s = ss.getSheetByName(TAB[t]);
-    if (!s) { s = ss.insertSheet(TAB[t], ss.getNumSheets()); s.getRange(1, 1, 1, KOLOM[t].length).setValues([KOLOM[t]]).setFontWeight('bold').setBackground('#1B2A4E').setFontColor('#FFFFFF'); s.setFrozenRows(1); }
+    if (!s) s = buatTab_(t);
     if (t === 'riwayat' || t === 'foto') { if (!s.getProtections(SpreadsheetApp.ProtectionType.SHEET).length) s.protect().setDescription('Diisi otomatis oleh aplikasi').setWarningOnly(true); }
   });
   if (baca_('donasi').length) { Logger.log('Data sudah pernah disalin, tidak ada yang diubah.'); return; }
