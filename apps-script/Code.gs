@@ -169,16 +169,24 @@ function tambah_(t, daftar) { if (!daftar.length) return; var s = tab_(t); s.get
 function catat_(daftar, waktu) {
   tambah_('riwayat', daftar.map(function (r, i) { r.id = 'r' + Date.now() + '-' + ('000' + i).slice(-4); r.waktu = waktu; return r; }));
 }
-function muat_(aku) {
-  var s = tab_('riwayat'), n = s.getLastRow() - 1, ambil = Math.min(n, 400), rw = ambil > 0 ? s.getRange(n + 2 - ambil, 1, ambil, KOLOM.riwayat.length).getValues().map(function (r, i) { var o = keObjek_('riwayat', r); o.no = i; return o; }).reverse() : [];
-  var bersih = function (t) { return baca_(t).map(function (o) { delete o._b; return o; }); };
-  return { versi: versi_(), aku: umum_(aku), acara: bersih('acara'), pengurus: bersih('pengurus'), donasi: bersih('donasi'), profil: semuaAkun_().map(umum_), riwayat: rw };
+function bersih_(daftar) { return daftar.map(function (o) { var x = {}; for (var k in o) if (k.charAt(0) !== '_') x[k] = o[k]; return x; }); }
+/* isi sheet disimpan sebentar di cache, jadi membuka aplikasi tidak selalu membaca semua tab */
+function isi_(v) {
+  var cache = CacheService.getScriptCache(), kunci = 'isi_' + v, ada = cache.get(kunci);
+  if (ada) { try { return JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(ada), 'application/x-gzip')).getDataAsString()); } catch (e) {} }
+  var s = tab_('riwayat'), n = s.getLastRow() - 1, ambil = Math.min(n, 400);
+  var rw = ambil > 0 ? s.getRange(n + 2 - ambil, 1, ambil, KOLOM.riwayat.length).getValues().map(function (r) { return keObjek_('riwayat', r); }).reverse() : [];
+  var isi = { acara: bersih_(baca_('acara')), pengurus: bersih_(baca_('pengurus')), donasi: bersih_(baca_('donasi')), riwayat: rw };
+  try { var z = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(isi))).getBytes()); if (z.length < 95000) cache.put(kunci, z, 300); } catch (e) {}
+  return isi;
 }
+function muat_(aku) { var v = versi_(), isi = isi_(v); isi.versi = v; isi.aku = umum_(aku); isi.profil = semuaAkun_().map(umum_); return isi; }
 function simpan_(aku, ubah) {
   if (!Array.isArray(ubah) || !ubah.length || ubah.length > 500) throw galat_('Data tidak terbaca');
   return kunci_(function () {
     var kini = new Date().toISOString(), data = {}, log = [], baru = { acara: [], pengurus: [], donasi: [] }, tulis = [];
-    ['acara', 'pengurus', 'donasi'].forEach(function (t) { data[t] = {}; baca_(t).forEach(function (o) { data[t][o.id] = o; }); });
+    var perlu = ubah.some(function (u) { return u && u.tabel === 'donasi'; }) ? ['acara', 'pengurus', 'donasi'] : ['acara', 'pengurus'];
+    perlu.forEach(function (t) { data[t] = {}; baca_(t).forEach(function (o) { data[t][o.id] = o; }); });
     ubah.forEach(function (u) {
       var t = u.tabel, id = String(u.id || ''); if (!BOLEH[t] || !/^[\w-]{1,60}$/.test(id)) throw galat_('Data tidak terbaca');
       var lama = data[t][id], isi = {}, dl = {}, db = {};
@@ -197,11 +205,22 @@ function simpan_(aku, ubah) {
       }
       log.push({ tabel: t, baris: id, acara_id: t === 'donasi' ? lama.acara_id : t === 'acara' ? id : '', aksi: dl ? 'update' : 'insert', nama: lama.nama || '', nominal: lama.nominal || 0, lama: dl, baru: db, oleh: aku.id });
     });
-    tulis.forEach(function (o) { tab_(o._t).getRange(o._b, 1, 1, KOLOM[o._t].length).setValues([keBaris_(o._t, o)]); });
+    tulisBaris_(tulis);
     ['acara', 'pengurus', 'donasi'].forEach(function (t) { tambah_(t, baru[t]); });
-    if (log.length) { catat_(log, kini); naikVersi_(); }
-    SpreadsheetApp.flush(); return muat_(aku);
+    var sebelum = versi_();
+    if (log.length) { catat_(log, kini); SpreadsheetApp.flush(); naikVersi_(); }
+    var hasil = { sebelum: sebelum, versi: versi_(), aku: umum_(aku), log: log };
+    perlu.forEach(function (t) { hasil[t] = bersih_(Object.keys(data[t]).map(function (k) { return data[t][k]; })); });
+    return hasil;
   });
+}
+/* baris yang berurutan ditulis sekaligus, jauh lebih cepat daripada satu per satu */
+function tulisBaris_(tulis) {
+  tulis.sort(function (a, b) { return a._t < b._t ? -1 : a._t > b._t ? 1 : a._b - b._b; });
+  for (var i = 0; i < tulis.length;) {
+    var j = i + 1; while (j < tulis.length && tulis[j]._t === tulis[i]._t && tulis[j]._b === tulis[j - 1]._b + 1) j++;
+    var t = tulis[i]._t; tab_(t).getRange(tulis[i]._b, 1, j - i, KOLOM[t].length).setValues(tulis.slice(i, j).map(function (o) { return keBaris_(t, o); })); i = j;
+  }
 }
 function periksa_(t, d, baru, data) {
   var orang = function (k) { if (d[k] && !data.pengurus[d[k]]) throw galat_('Pengurus tidak ditemukan'); };
@@ -237,7 +256,7 @@ function onEdit(e) {
   if (!t || t === 'riwayat' || t === 'foto' || e.range.getRow() < 2) return;
   var id = String(s.getRange(e.range.getRow(), 1).getValue()), satu = e.range.getNumRows() === 1 && e.range.getNumColumns() === 1, k = KOLOM[t][e.range.getColumn() - 1] || '';
   catat_([{ tabel: t, baris: id, acara_id: t === 'donasi' ? String(s.getRange(e.range.getRow(), 2).getValue()) : t === 'acara' ? id : '', aksi: 'sheet', nama: t === 'donasi' ? String(s.getRange(e.range.getRow(), 4).getValue()) : id, nominal: 0, lama: satu ? { kolom: k, isi: String(e.oldValue == null ? '' : e.oldValue) } : null, baru: satu ? { isi: String(e.value == null ? '' : e.value) } : { isi: e.range.getA1Notation() }, oleh: '' }], new Date().toISOString());
-  naikVersi_();
+  SpreadsheetApp.flush(); naikVersi_();
 }
 
 /* ---------- jalankan sekali: buat tab baru dan salin data lama ---------- */
